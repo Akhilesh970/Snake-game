@@ -1,119 +1,114 @@
-import sys,random,time
+import random
+
 import pygame
 
-pygame.init()
-
-WIN_X = 800
-WIN_Y = 600
-WIN = pygame.display.set_mode((WIN_X,WIN_Y))
-pygame.display.set_caption('snake game')
-font=pygame.font.SysFont('comicsans',40)
-
-#main function
-def main_menu():
-    while 1:
-        for event in pygame.event.get():
-            if event.type == pygame.QUIT:
-                pygame.quit()
-                sys.exit()
-            if event.type == pygame.MOUSEBUTTONDOWN:
-                main()
-        WIN.fill((0,0,0))
-        main_menu_message = font.render('Press anywhere to start the game' , True , (255,255,255))
-        font_pos = main_menu_message.get_rect(center=(WIN_X//2, WIN_Y//2))
-        WIN.blit(main_menu_message , font_pos)
-        pygame.display.update()
+WIDTH, HEIGHT = 800, 600
+CELL = 10
+STEP_MS = 1000 // 15
+DIRECTIONS = {
+    pygame.K_UP: (0, -1), pygame.K_w: (0, -1),
+    pygame.K_DOWN: (0, 1), pygame.K_s: (0, 1),
+    pygame.K_LEFT: (-1, 0), pygame.K_a: (-1, 0),
+    pygame.K_RIGHT: (1, 0), pygame.K_d: (1, 0),
+}
 
 
-def game_over(score):
-        while 1:
-            for event in pygame.event.get():
-                if event.type == pygame.QUIT:
-                    pygame.quit()
-                    sys.exit()
-            WIN.fill((0,0,0))
-            game_over_message = font.render('You Lost' , True , (255,0,0))
-            game_over_score = font.render(f'Your Score was {score}' , True , (255,255,255))
+def spawn_food(body):
+    occupied = set(body)
+    slots = [
+        (x, y)
+        for x in range(0, WIDTH, CELL)
+        for y in range(0, HEIGHT, CELL)
+        if (x, y) not in occupied
+    ]
+    return random.choice(slots) if slots else None
 
-            font_pos_message = game_over_message.get_rect(center=(WIN_X//2, WIN_Y//2))
-            font_pos_score = game_over_score.get_rect(center=(WIN_X//2, WIN_Y//2+40))
-            WIN.blit(game_over_message , font_pos_message)
-            WIN.blit(game_over_score , font_pos_score)
-            pygame.display.update()
-            time.sleep(3)
-            main_menu()
+
+def advance(body, direction, food):
+    x, y = body[-1]
+    dx, dy = direction
+    head = (x + dx * CELL, y + dy * CELL)
+    growing = head == food
+    occupied = body if growing else body[1:]
+    if not (0 <= head[0] < WIDTH and 0 <= head[1] < HEIGHT) or head in occupied:
+        return None, False
+    return [*occupied, head], growing
 
 
 def main():
-    CLOCK = pygame.time.Clock()
-    snake_pos=[150,70]
-    snake_body=[   [100,70],
-                   [90,70],
-                   [80,70]
-               ]
-    fruit_pos = [0,0]
-    fruit_spawn = True
-    direction = 'right'
-    score=0
-    CLOCK = pygame.time.Clock()
-    #game loop
-    while 1:
-        for event in pygame.event.get():
-            if event.type == pygame.QUIT:
-                pygame.quit()
-                sys.exit()
+    pygame.init()
+    window = pygame.display.set_mode((WIDTH, HEIGHT))
+    pygame.display.set_caption("Snake Game")
+    clock = pygame.time.Clock()
+    font = pygame.font.Font(None, 40)
 
-            keys= pygame.key.get_pressed()
-            if (keys[pygame.K_w] or keys[pygame.K_UP]) and direction != 'down':
-                direction = 'up'
-            if (keys[pygame.K_s] or keys[pygame.K_DOWN]) and direction != 'up':
-                direction = 'down'
-            if (keys[pygame.K_d] or keys[pygame.K_RIGHT]) and direction != 'left':
-                direction = 'right'
-            if (keys[pygame.K_a] or keys[pygame.K_LEFT]) and direction != 'right':
-                direction = 'left'
+    def draw_text(message, y):
+        text = font.render(message, True, "white")
+        window.blit(text, text.get_rect(center=(WIDTH // 2, y)))
 
-        WIN.fill((0,0,0))
-        for square in snake_body:
-            pygame.draw.rect(WIN ,(255, 255, 0), (square[0],square[1],10,10))
-        if direction == 'right':
-            snake_pos[0] += 10
-        elif direction == 'left':
-            snake_pos[0] -= 10
-        elif direction == 'up':
-            snake_pos[1] -= 10
-        elif direction == 'down':
-            snake_pos[1] += 10
+    body = []
+    food = None
+    score = 0
+    direction = pending = (1, 0)
+    state = "menu"
+    next_step = 0
+    menu_at = 0
+    victory = False
+    try:
+        while True:
+            now = pygame.time.get_ticks()
+            if state == "finished" and now >= menu_at:
+                state = "menu"
+            for event in pygame.event.get():
+                if event.type == pygame.QUIT or (event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE):
+                    return
+                if state == "menu" and (
+                    event.type == pygame.MOUSEBUTTONDOWN
+                    or (event.type == pygame.KEYDOWN and event.key == pygame.K_RETURN)
+                ):
+                    body = [(80, 70), (90, 70), (100, 70)]
+                    direction = pending = (1, 0)
+                    score = 0
+                    food = spawn_food(body)
+                    next_step = now + STEP_MS
+                    state = "playing"
+                elif state == "playing" and event.type == pygame.KEYDOWN and event.key in DIRECTIONS:
+                    turn = DIRECTIONS[event.key]
+                    if turn != (-direction[0], -direction[1]):
+                        pending = turn
 
-        snake_body.append(list(snake_pos))
+            if state == "playing" and now >= next_step:
+                direction = pending
+                moved, growing = advance(body, direction, food)
+                victory = False
+                if moved is not None:
+                    body = moved
+                    if growing:
+                        score += 5
+                        food = spawn_food(body)
+                        victory = food is None
+                if moved is None or victory:
+                    state = "finished"
+                    menu_at = now + 3000
+                next_step = now + STEP_MS
 
-        if fruit_spawn:
-            fruit_pos = [random.randrange(40,WIN_X-40),random.randrange(40,WIN_Y-40)]
-            fruit_spawn = False
+            window.fill("black")
+            if state == "menu":
+                draw_text("Click or press Enter to start", HEIGHT // 2)
+            elif state == "finished":
+                draw_text("Board cleared!" if victory else "You lost", HEIGHT // 2)
+                draw_text(f"Final score: {score}", HEIGHT // 2 + 40)
+            else:
+                for x, y in body:
+                    pygame.draw.rect(window, "yellow", (x, y, CELL, CELL))
+                if food is not None:
+                    pygame.draw.rect(window, "blueviolet", (*food, CELL, CELL))
+                draw_text(f"Score: {score}", 30)
+            pygame.display.flip()
+            clock.tick(60)
+    finally:
+        pygame.quit()
 
-        pygame.draw.rect(WIN ,(138,43,226),(fruit_pos[0],fruit_pos[1],10,10))
 
-        score_font = font.render(f'score:{score}' , True , (255,255,255))
-        font_pos = score_font.get_rect(center=(WIN_X//2-40 , 30))
-        WIN.blit(score_font , font_pos)
-
-        if pygame.Rect(snake_pos[0],snake_pos[1],10,10).colliderect(pygame.Rect(fruit_pos[0],fruit_pos[1],10,10)):
-            fruit_spawn=True
-            score += 5
-        else:
-            snake_body.pop(0)
-
-        for square in snake_body[:-1]:
-            if pygame.Rect(square[0],square[1],10,10).colliderect(pygame.Rect(snake_pos[0],snake_pos[1],10,10)):
-                game_over(score)
-
-        if snake_pos[0]+10 <=0 or snake_pos[0] >= WIN_X:
-            game_over(score)
-        if snake_pos[1]+10 <=0 or snake_pos[1] >= WIN_Y:
-            game_over(score)
-        pygame.display.update()
-
-        CLOCK.tick(15)
-
-#caliing the main function
-main_menu()
+if __name__ == "__main__":
+    main()
